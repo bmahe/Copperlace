@@ -15,8 +15,8 @@ jobs:
     name: Version metadata
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python scripts/check_versions.py
@@ -31,8 +31,8 @@ jobs:
           - target: linux-x86_64
             runner: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
@@ -57,7 +57,7 @@ jobs:
       - name: Smoke-test wheel
         shell: bash
         run: python scripts/smoke_python_wheel.py python/dist/*.whl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-wheel-${{ matrix.target }}
           path: python/dist/*.whl
@@ -66,8 +66,8 @@ jobs:
     name: Python sdist
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
@@ -79,7 +79,7 @@ jobs:
       - name: Smoke-test sdist
         shell: bash
         run: python scripts/smoke_python_artifact.py python/dist/*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-sdist
           path: python/dist/*.tar.gz
@@ -95,8 +95,8 @@ jobs:
             runner: ubuntu-24.04
             classifier: linux-x86_64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
@@ -114,7 +114,7 @@ jobs:
           API_JAR="java/api/target/copperlace-api-${VERSION}.jar"
           NATIVE_JAR="java/native/${{ matrix.classifier }}/target/copperlace-${{ matrix.classifier }}-${VERSION}.jar"
           python scripts/smoke_java_artifacts.py --api-jar "$API_JAR" --native-jar "$NATIVE_JAR"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: java-jars-${{ matrix.target }}
           path: |
@@ -125,7 +125,7 @@ jobs:
     name: Elixir package
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "28"
@@ -149,7 +149,7 @@ jobs:
         shell: bash
         run: |
           python scripts/smoke_elixir_artifact.py elixir/copperlace-*.tar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: elixir-package
           path: elixir/copperlace-*.tar
@@ -164,7 +164,7 @@ jobs:
           - target: linux-x86_64
             runner: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Rust release
         run: cargo build --release --manifest-path rust-core/Cargo.toml
@@ -173,7 +173,7 @@ jobs:
       - name: Smoke-test CLI archive
         shell: bash
         run: python scripts/smoke_cli_archive.py dist/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cli-archive-${{ matrix.target }}
           path: dist/*
@@ -182,8 +182,8 @@ jobs:
     name: JS/WASM package
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
@@ -200,7 +200,7 @@ jobs:
           npm pack ./js/pkg --pack-destination dist
       - name: Smoke-test JS package
         run: python scripts/smoke_js_package.py dist/*.tgz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: js-package
           path: dist/*.tgz

@@ -1,6 +1,6 @@
 [package]
 name = "copperlace"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 license = "Apache-2.0"
 description = "Procedural text renderer for generative grammar configuration"
@@ -20,14 +20,14 @@ path = "src/bin/copperlace.rs"
 
 [dependencies]
 hocon-rs = "0.1.3"
-rand = "0.10.3"
+rand = "0.10.4"
 serde = "1.0.229"
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.4.3", features = ["wasm_js"] }
-js-sys = "0.3.105"
-wasm-bindgen = "0.2.128"
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
 
 [lints.rust]
 unused_variables = "allow"

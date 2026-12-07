@@ -4,7 +4,7 @@
 
 	<groupId>dev.mahe.copperlace</groupId>
 	<artifactId>copperlace-java-parent</artifactId>
-	<version>0.4.2</version>
+	<version>0.4.3</version>
 	<packaging>pom</packaging>
 
 	<name>Copperlace Java Parent</name>
@@ -43,20 +43,20 @@
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-		<apache.commons.lang3.version>3.20.0</apache.commons.lang3.version>
+		<apache.commons.lang3.version>3.22.0</apache.commons.lang3.version>
 		<junit.version>6.1.3</junit.version>
 
-		<central.publishing.maven.plugin.version>0.11.0</central.publishing.maven.plugin.version>
+		<central.publishing.maven.plugin.version>0.12.0</central.publishing.maven.plugin.version>
 		<maven.compiler.plugin.version>3.16.0</maven.compiler.plugin.version>
-		<maven.enforcer.plugin.version>3.6.3</maven.enforcer.plugin.version>
+		<maven.enforcer.plugin.version>3.7.0</maven.enforcer.plugin.version>
 		<maven.gpg.plugin.version>3.2.8</maven.gpg.plugin.version>
 		<maven.jar.plugin.version>3.5.1</maven.jar.plugin.version>
 		<maven.javadoc.plugin.version>3.12.0</maven.javadoc.plugin.version>
 		<maven.resources.plugin.version>3.5.0</maven.resources.plugin.version>
-		<maven.site.plugin.version>3.21.0</maven.site.plugin.version>
+		<maven.site.plugin.version>3.22.0</maven.site.plugin.version>
 		<maven.source.plugin.version>3.4.0</maven.source.plugin.version>
-		<maven.surefire.plugin.version>3.6.0</maven.surefire.plugin.version>
-		<spotless.version>3.10.2</spotless.version>
+		<maven.surefire.plugin.version>3.6.1</maven.surefire.plugin.version>
+		<spotless.version>3.12.0</spotless.version>
 
 		<eclipse.formatter.config>${maven.multiModuleProjectDirectory}/eclipse-formatter.xml</eclipse.formatter.config>
 	</properties>

@@ -13,8 +13,8 @@ jobs:
     name: Version metadata
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python scripts/check_versions.py --tag "${GITHUB_REF_NAME}"
@@ -38,8 +38,8 @@ jobs:
           - target: windows-x86_64
             runner: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
@@ -61,7 +61,7 @@ jobs:
         working-directory: python
       - shell: bash
         run: python scripts/smoke_python_wheel.py python/dist/*.whl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-wheel-${{ matrix.target }}
           path: python/dist/*.whl
@@ -71,8 +71,8 @@ jobs:
     needs: versions
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
@@ -81,7 +81,7 @@ jobs:
         working-directory: python
       - shell: bash
         run: python scripts/smoke_python_artifact.py python/dist/*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-sdist
           path: python/dist/*.tar.gz
@@ -110,8 +110,8 @@ jobs:
             runner: windows-2022
             classifier: windows-x86_64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
@@ -135,7 +135,7 @@ jobs:
             cp "java/api/target/copperlace-api-${VERSION}.jar" dist/
           fi
           cp "java/native/${{ matrix.classifier }}/target/copperlace-${{ matrix.classifier }}-${VERSION}.jar" dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: java-jars-${{ matrix.target }}
           path: dist/*.jar
@@ -145,7 +145,7 @@ jobs:
     needs: versions
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "28"
@@ -166,7 +166,7 @@ jobs:
         shell: bash
         run: |
           python scripts/smoke_elixir_artifact.py elixir/copperlace-*.tar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: elixir-package
           path: elixir/copperlace-*.tar
@@ -190,7 +190,7 @@ jobs:
           - target: windows-x86_64
             runner: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "28"
@@ -208,7 +208,7 @@ jobs:
           MIX_ENV=prod mix deps.get
           MIX_ENV=prod mix elixir_make.precompile
         working-directory: elixir
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: elixir-precompiled-${{ matrix.target }}
           path: elixir/cache/*.tar.gz
@@ -232,13 +232,13 @@ jobs:
           - target: windows-x86_64
             runner: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --manifest-path rust-core/Cargo.toml
       - run: python scripts/package_cli.py --output-dir dist
       - shell: bash
         run: python scripts/smoke_cli_archive.py dist/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cli-archive-${{ matrix.target }}
           path: dist/*
@@ -248,8 +248,8 @@ jobs:
     needs: versions
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
@@ -262,7 +262,7 @@ jobs:
           cp LICENSE js/pkg/LICENSE
           npm pack ./js/pkg --pack-destination dist
       - run: python scripts/smoke_js_package.py dist/*.tgz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: js-package
           path: dist/*.tgz
@@ -279,7 +279,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: python-*
           path: python-release-artifacts
@@ -301,11 +301,11 @@ jobs:
       - elixir-precompile
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release-artifacts
           merge-multiple: true
