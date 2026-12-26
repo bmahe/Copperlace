@@ -79,6 +79,20 @@ def native_library_name() -> str:
     return "libcopperlace.so"
 
 
+def macos_wheel_platform(platform_tag: str, library: Path) -> str:
+    # The Python interpreter may be universal2, while Cargo builds a thin dylib.
+    architectures = subprocess.check_output(["lipo", "-archs", str(library)], text=True).split()
+    _, major, minor, _architecture = platform_tag.split("_", 3)
+    if architectures == ["x86_64"]:
+        return f"macosx_{major}_{minor}_x86_64"
+    if architectures == ["arm64"]:
+        major_version, minor_version = max((int(major), int(minor)), (11, 0))
+        return f"macosx_{major_version}_{minor_version}_arm64"
+    if set(architectures) == {"x86_64", "arm64"}:
+        return f"macosx_{major}_{minor}_universal2"
+    raise RuntimeError(f"Unsupported macOS native library architectures: {architectures}")
+
+
 try:
     from setuptools.command.bdist_wheel import bdist_wheel
 except ImportError:
@@ -96,6 +110,9 @@ if bdist_wheel is not None:
 
         def get_tag(self) -> tuple[str, str, str]:
             _python, _abi, platform_tag = super().get_tag()
+            if platform_tag.startswith("macosx_"):
+                library = Path(self.bdist_dir) / "copperlace" / "native" / "libcopperlace.dylib"
+                platform_tag = macos_wheel_platform(platform_tag, library)
             return "py3", "none", platform_tag
 
     cmdclass = {
