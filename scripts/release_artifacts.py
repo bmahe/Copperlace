@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -128,9 +128,18 @@ def assemble(source: Path, destination: Path, version: str) -> dict[str, str]:
     return entries
 
 
-def request_json(url: str, headers: dict[str, str], timeout: float = 15) -> Any:
+def request_json(
+    url: str,
+    headers: dict[str, str],
+    timeout: float = 15,
+    *,
+    method: str = "GET",
+    body: bytes | BinaryIO | None = None,
+) -> Any:
     try:
-        with urlopen(Request(url, headers=headers), timeout=timeout) as response:
+        with urlopen(Request(url, headers=headers, method=method, data=body), timeout=timeout) as response:
+            if response.status == 204:
+                return None
             return json.load(response)
     except HTTPError as error:
         error.close()
@@ -143,6 +152,7 @@ class Asset:
     state: str
     digest: str | None
     size: int
+    id: int
 
     def checksum(self) -> str:
         if self.state != "uploaded" or not self.digest or not self.digest.startswith("sha256:"):
@@ -180,6 +190,42 @@ class GitHub:
                 return
             page += 1
 
+    def write_json(self, url: str, method: str, payload: dict[str, Any]) -> Any:
+        return request_json(
+            url, self.headers | {"Content-Type": "application/json"},
+            method=method, body=json.dumps(payload).encode("utf-8"),
+        )
+
+    def find_draft(self) -> Release | None:
+        # GitHub's REST release listing can omit drafts for workflow tokens.
+        # Use the GraphQL release connection, which also exposes the numeric ID.
+        owner, name = self.repo.split("/", 1)
+        query = """
+            query($owner: String!, $name: String!, $cursor: String) {
+              repository(owner: $owner, name: $name) {
+                releases(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+                  nodes { databaseId tagName isDraft }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+        """
+        cursor = None
+        while True:
+            data = self.write_json("https://api.github.com/graphql", "POST", {
+                "query": query, "variables": {"owner": owner, "name": name, "cursor": cursor}
+            })
+            if data.get("errors"):
+                raise ValueError(f"GitHub GraphQL release lookup failed: {data['errors']}")
+            connection = data["data"]["repository"]["releases"]
+            for release in connection["nodes"]:
+                if release["tagName"] == self.tag:
+                    return Release(release["databaseId"], release["isDraft"])
+            page = connection["pageInfo"]
+            if not page["hasNextPage"]:
+                return None
+            cursor = page["endCursor"]
+
     def find(self, include_draft: bool = False) -> Release | None:
         try:
             data = request_json(f"{self.base}/tags/{quote(self.tag, safe='')}", self.headers)
@@ -188,15 +234,13 @@ class GitHub:
             if error.code != 404:
                 raise
         if include_draft:
-            for data in self.pages(self.base):
-                if data["tag_name"] == self.tag:
-                    return Release(data["id"], data["draft"])
+            return self.find_draft()
         return None
 
     def assets(self, release: Release) -> dict[str, Asset]:
         assets = {}
         for data in self.pages(f"{self.base}/{release.id}/assets"):
-            asset = Asset(data["name"], data["state"], data.get("digest"), data["size"])
+            asset = Asset(data["name"], data["state"], data.get("digest"), data["size"], data["id"])
             if asset.name in assets:
                 raise ValueError(f"duplicate GitHub asset: {asset.name}")
             assets[asset.name] = asset
@@ -209,22 +253,44 @@ class GitHub:
         patterns = [argument for name in sorted(names) for argument in ("--pattern", name)]
         self.command("download", self.tag, "--dir", str(directory), *patterns)
 
-    def upload(self, paths: list[Path]) -> None:
-        if paths:
-            self.command("upload", self.tag, *(str(path) for path in paths))
+    def upload(self, release: Release, paths: list[Path]) -> None:
+        for path in paths:
+            url = f"https://uploads.github.com/repos/{self.repo}/releases/{release.id}/assets?name={quote(path.name, safe='')}"
+            headers = self.headers | {
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(path.stat().st_size),
+            }
+            with path.open("rb") as body:
+                request_json(url, headers, timeout=120, method="POST", body=body)
+
+    def verify_tag_exists(self) -> None:
+        request_json(
+            f"https://api.github.com/repos/{self.repo}/git/ref/tags/{quote(self.tag, safe='')}",
+            self.headers,
+        )
 
     def create_draft(self, notes: str) -> Release:
-        self.command("create", self.tag, "--draft", "--verify-tag", "--title", self.tag, "--notes", notes)
-        release = self.find(include_draft=True)
-        if release is None or not release.draft:
-            raise ValueError("draft release could not be found")
-        return release
+        self.verify_tag_exists()
+        data = self.write_json(self.base, "POST", {
+            "tag_name": self.tag, "name": self.tag, "body": notes, "draft": True,
+        })
+        if not data["draft"] or data["tag_name"] != self.tag:
+            raise ValueError("GitHub did not create the requested draft release")
+        return Release(data["id"], True)
 
-    def publish(self) -> None:
-        self.command("edit", self.tag, "--draft=false")
+    def publish(self, release: Release) -> Release:
+        self.verify_tag_exists()
+        data = self.write_json(f"{self.base}/{release.id}", "PATCH", {
+            "tag_name": self.tag, "draft": False,
+        })
+        if data["draft"] or data["tag_name"] != self.tag or data["id"] != release.id:
+            raise ValueError("GitHub did not publish the requested release")
+        return Release(data["id"], False)
 
     def delete_empty_asset(self, asset: Asset) -> None:
-        self.command("delete-asset", self.tag, asset.name, "--yes")
+        if asset.state != "starter" or asset.size != 0:
+            raise ValueError(f"refusing to delete non-empty release asset: {asset.name}")
+        request_json(f"{self.base}/assets/{asset.id}", self.headers, method="DELETE")
 
 
 def download_manifest(github: GitHub, assets: dict[str, Asset], directory: Path, version: str) -> dict[str, str]:
@@ -279,16 +345,13 @@ def publish_release(github: GitHub, source: Path, version: str, notes: str) -> N
         for name in sorted(empty):
             github.delete_empty_asset(assets[name])
         if MANIFEST in missing:
-            github.upload([staging / MANIFEST])
+            github.upload(release, [staging / MANIFEST])
             missing.remove(MANIFEST)
-        github.upload([staging / name for name in sorted(missing)])
+        github.upload(release, [staging / name for name in sorted(missing)])
         require_complete(expected, {
             name: asset.checksum() for name, asset in github.assets(release).items()
         })
-        github.publish()
-        published = github.find()
-        if published is None:
-            raise ValueError("published release could not be found")
+        published = github.publish(release)
         canonical_manifest(github, published, directory, version)
 
 

@@ -61,16 +61,17 @@ class FakeGitHub:
         return {
             name: releases.Asset(
                 name, "starter" if name in self.empty else "uploaded",
-                None if name in self.empty else f"sha256:{digest(data)}", len(data)
+                None if name in self.empty else f"sha256:{digest(data)}", len(data), asset_id
             )
-            for name, data in self.files.items()
+            for asset_id, (name, data) in enumerate(self.files.items(), start=1)
         }
 
     def download(self, directory, names):
         for name in names:
             (directory / name).write_bytes(self.files[name])
 
-    def upload(self, paths):
+    def upload(self, release, paths):
+        assert release == self.release and release.draft
         for path in paths:
             if path.name in self.files:
                 raise AssertionError(f"attempt to overwrite {path.name}")
@@ -83,8 +84,10 @@ class FakeGitHub:
         self.release = releases.Release(1, True)
         return self.release
 
-    def publish(self):
+    def publish(self, release):
+        assert release == self.release and release.draft
         self.release = releases.Release(1, False)
+        return self.release
 
     def delete_empty_asset(self, asset):
         assert self.release.draft and asset.name in self.empty
@@ -278,12 +281,78 @@ class ReleaseTests(unittest.TestCase):
             self.assertIsNone(github.find())
         with patch.object(
             releases, "request_json",
-            side_effect=[missing, [{"id": 7, "tag_name": f"v{VERSION}", "draft": True}]],
+            side_effect=[missing, {
+                "data": {"repository": {"releases": {
+                    "nodes": [{"databaseId": 7, "tagName": f"v{VERSION}", "isDraft": True}],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }}},
+            }],
         ):
             self.assertEqual(github.find(include_draft=True), releases.Release(7, True))
         with patch.object(releases, "request_json", side_effect=unavailable):
             with self.assertRaises(HTTPError):
                 github.find(include_draft=True)
+
+    def test_create_draft_uses_id_in_creation_response(self):
+        github = releases.GitHub("owner/repo", f"v{VERSION}", "token")
+        with patch.object(releases, "request_json", side_effect=[
+            {"ref": f"refs/tags/v{VERSION}"},
+            {"id": 42, "draft": True, "tag_name": f"v{VERSION}"},
+        ]) as request:
+            self.assertEqual(github.create_draft("notes"), releases.Release(42, True))
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args.kwargs["method"], "POST")
+        self.assertIn(b'"draft": true', request.call_args.kwargs["body"])
+
+    def test_draft_lookup_paginates_and_does_not_use_rest_listing(self):
+        github = releases.GitHub("owner/repo", f"v{VERSION}", "token")
+        pages = [
+            {"data": {"repository": {"releases": {
+                "nodes": [{"databaseId": 6, "tagName": "v1.2.2", "isDraft": False}],
+                "pageInfo": {"hasNextPage": True, "endCursor": "next"},
+            }}}},
+            {"data": {"repository": {"releases": {
+                "nodes": [{"databaseId": 7, "tagName": f"v{VERSION}", "isDraft": True}],
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+            }}}},
+        ]
+        with patch.object(github, "write_json", side_effect=pages) as request:
+            self.assertEqual(github.find_draft(), releases.Release(7, True))
+        self.assertEqual(request.call_args_list[1].args[2]["variables"]["cursor"], "next")
+
+    def test_upload_and_publish_use_draft_numeric_id(self):
+        github = releases.GitHub("owner/repo", f"v{VERSION}", "token")
+        draft = releases.Release(42, True)
+        path = self.root / "sample.zip"
+        path.write_bytes(b"sample")
+        def upload(url, headers, **kwargs):
+            self.assertEqual(url, "https://uploads.github.com/repos/owner/repo/releases/42/assets?name=sample.zip")
+            self.assertEqual(headers["Content-Type"], "application/octet-stream")
+            self.assertEqual(headers["Content-Length"], "6")
+            self.assertEqual(kwargs["method"], "POST")
+            self.assertEqual(kwargs["body"].read(), b"sample")
+            return {}
+        with patch.object(releases, "request_json", side_effect=upload):
+            github.upload(draft, [path])
+        with patch.object(releases, "request_json", side_effect=[
+            {"ref": f"refs/tags/v{VERSION}"},
+            {"id": 42, "draft": False, "tag_name": f"v{VERSION}"},
+        ]) as request:
+            self.assertEqual(github.publish(draft), releases.Release(42, False))
+        self.assertEqual(request.call_args.args[0], "https://api.github.com/repos/owner/repo/releases/42")
+        self.assertEqual(request.call_args.kwargs["method"], "PATCH")
+
+    def test_delete_empty_asset_uses_asset_id_and_refuses_uploaded_assets(self):
+        github = releases.GitHub("owner/repo", f"v{VERSION}", "token")
+        with patch.object(releases, "request_json") as request:
+            github.delete_empty_asset(releases.Asset("sample.zip", "starter", None, 0, 81))
+            request.assert_called_once_with(
+                "https://api.github.com/repos/owner/repo/releases/assets/81",
+                github.headers, method="DELETE",
+            )
+            with self.assertRaisesRegex(ValueError, "refusing to delete"):
+                github.delete_empty_asset(releases.Asset("sample.zip", "uploaded", "sha256:" + "a" * 64, 1, 81))
+            self.assertEqual(request.call_count, 1)
 
 
 if __name__ == "__main__":
