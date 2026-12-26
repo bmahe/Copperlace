@@ -18,16 +18,17 @@ Before tagging a release, confirm that:
 * the `Package Check` workflow passes for the release commit;
 * crates.io ownership is available for `copperlace`;
 * GitHub release publishing is available for the repository;
-* a PyPI API token is available for manual publication;
+* PyPI Trusted Publishing authorizes `bmahe/Copperlace`, workflow
+  `release.yml`, and GitHub environment `pypi`;
 * Maven Central credentials and GPG signing configuration are available for
   manual publication;
 * the npm package owner has permission to publish `copperlace`;
 * a Hex account with publish rights for `copperlace` is available.
 
-The release workflow builds and smoke-tests release artifacts, then attaches
-them to the GitHub Release. Registry publication to crates.io, PyPI, Maven
-Central, npm, and Hex is manual after the generated packages have been
-checked.
+The release workflow builds and smoke-tests release artifacts, publishes the
+verified GitHub Release, then publishes its Python distributions to PyPI.
+Registry publication to crates.io, Maven Central, npm, and Hex is manual after
+the generated packages have been checked.
 
 == Prepare the Version
 
@@ -74,19 +75,25 @@ For package-specific validation, build the current-platform packages:
 make package
 ----
 
-The multi-platform `Package Check` GitHub Actions workflow is the release gate
-for first-class platform artifacts. It builds and smoke-tests:
+The `Package Check` GitHub Actions workflow builds and smoke-tests:
 
-* Python wheels for Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows
-  x86_64;
-* one Python source distribution;
-* Java API and native JARs for the same first-class native platforms;
-* CLI archives for the same first-class native platforms;
+* the Linux x86_64 Python wheel on every supported CPython version;
+* one Python source distribution on the oldest and newest supported CPython versions;
+* Java API and Linux x86_64 native JARs;
+* the Linux x86_64 CLI archive;
 * the JS/TS WebAssembly package tarball;
 * the Elixir Hex package and its NIF shim.
 
 Do not push the release tag until the package-check workflow is green on the
 commit being released.
+
+Before tagging, check the https://devguide.python.org/versions/[CPython support
+schedule]. Support stable CPython versions that receive bug fixes or security
+fixes. If the supported set changes, update `requires-python`, the Python
+classifiers, and the compatibility matrix and its source-distribution test
+endpoints together. Update the wheel rejection check to use the version just
+below the new minimum. Run the updated checks before listing a new version as
+supported. Declare the oldest supported version as the installation minimum.
 
 == Tag and Publish Automated Artifacts
 
@@ -103,15 +110,23 @@ Pushing a `v*` tag starts `.github/workflows/release.yml`. The workflow:
 
 * verifies the tag matches the Cargo, Python, Java, and Elixir package version;
 * builds and smoke-tests Python wheels and the source distribution;
-* builds and smoke-tests Java API, all-platform, and platform native JARs;
+* builds and smoke-tests the Java API and platform native JARs;
 * builds and smoke-tests platform CLI archives;
 * builds, packs, and smoke-tests the JS/TS WebAssembly tarball;
 * builds and smoke-tests the Elixir Hex package;
-* generates `SHA256SUMS`;
-* creates or updates the GitHub Release for the tag.
+* generates `SHA256SUMS` and uploads the manifest and artifacts to a draft
+  GitHub Release;
+* verifies the complete asset inventory and SHA-256 digests before publishing
+  the GitHub Release;
+* uploads missing Python distributions from the published GitHub Release to
+  PyPI with a publish attestation for each file;
+* verifies that all six PyPI distributions match the GitHub Release hashes.
 
-Wait for the full release workflow to finish before publishing registry
-packages from its artifacts or from the release tag.
+The published GitHub Release is the canonical source of release artifacts.
+Subsequent workflow runs reuse the verified release and skip package builds.
+
+Wait for the full release workflow to finish before publishing the other
+registry packages from its artifacts or from the release tag.
 
 == Publish Rust to crates.io
 
@@ -145,62 +160,32 @@ git switch main
 
 == Publish Python to PyPI
 
-PyPI publication is manual. For Linux x86_64 publication, build the wheel
-inside a PyPA manylinux container, repair it with `auditwheel`, smoke-test the
-repaired wheel, and upload only the repaired `manylinux` wheel.
+The `pypi-publish` job in `release.yml` downloads five wheels, one source
+distribution, and `SHA256SUMS` from the published GitHub Release. It verifies
+the files and compares their hashes with the version's existing PyPI files.
+The job uploads only missing distributions through Trusted Publishing and
+fails if any existing filename or hash conflicts. It verifies the complete
+PyPI release after upload, allowing up to two minutes for metadata propagation.
+Use this job for all Copperlace uploads to PyPI. Project owners can revoke
+Copperlace-only API tokens that were used solely for manual uploads.
 
-From the repository root:
-
-[source,sh]
-----
-rm -rf python/build python/dist python/*.egg-info
-
-podman run --rm -v "$PWD:/io" quay.io/pypa/manylinux2014_x86_64 /bin/bash -lc '
-  set -eux
-  curl https://sh.rustup.rs -sSf | sh -s -- -y
-  . "$HOME/.cargo/env"
-
-  cd /io/python
-  rm -rf build dist *.egg-info
-
-  /opt/python/cp310-cp310/bin/python -m pip install build auditwheel
-  /opt/python/cp310-cp310/bin/python -m build --wheel --outdir dist/raw
-  auditwheel repair dist/raw/*.whl --wheel-dir dist
-'
-
-python3 -m twine check python/dist/*manylinux*.whl
-python3 scripts/smoke_python_wheel.py python/dist/*manylinux*.whl
-python3 -m twine upload --verbose python/dist/*manylinux*.whl
-----
-
-Do not upload raw Linux wheels such as
-`copperlace-<version>-py3-none-linux_x86_64.whl`; PyPI rejects the
-`linux_x86_64` platform tag. If `auditwheel` reports too-recent versioned
-symbols, the wheel was built on a host that is too new. Rebuild inside the
-manylinux container instead of repairing the host-built wheel.
-
-On SELinux hosts, Podman may need a relabeled volume mount:
-
-[source,sh]
-----
-podman run --rm -v "$PWD:/io:Z" quay.io/pypa/manylinux2014_x86_64 /bin/bash -lc '...'
-----
+The Linux x86_64 and aarch64 wheels target glibc 2.34. The workflow repairs each
+wheel for that baseline and installs and renders with it in a glibc 2.34
+container before upload. Include a compatibility note in the release notes
+when the Python or glibc minimum changes.
 
 == Publish Java to Maven Central
 
-Maven Central publication is manual. Use the Java artifacts from the GitHub
-release workflow, collect the native libraries into `java/native-artifacts/`,
+Maven Central publication is manual. Use the Java artifacts from the published
+GitHub Release, collect the native libraries into `java/native-artifacts/`,
 then deploy with the all-platform and Central publishing profiles.
 
 [source,sh]
 ----
 VERSION=$(python scripts/check_versions.py)
-RELEASE_RUN_ID=<release-workflow-run-id>
-gh run download "${RELEASE_RUN_ID}" --name 'java-jars-linux-x86_64' --dir java-release-artifacts
-gh run download "${RELEASE_RUN_ID}" --name 'java-jars-linux-aarch64' --dir java-release-artifacts
-gh run download "${RELEASE_RUN_ID}" --name 'java-jars-macos-x86_64' --dir java-release-artifacts
-gh run download "${RELEASE_RUN_ID}" --name 'java-jars-macos-aarch64' --dir java-release-artifacts
-gh run download "${RELEASE_RUN_ID}" --name 'java-jars-windows-x86_64' --dir java-release-artifacts
+gh release download "v${VERSION}" --pattern '*.jar' --pattern SHA256SUMS \
+  --dir java-release-artifacts
+(cd java-release-artifacts && sha256sum --check --ignore-missing SHA256SUMS)
 
 python scripts/collect_java_native_artifacts.py \
   --output-dir java/native-artifacts \
@@ -281,17 +266,15 @@ Precompiled archives are built against OTP 28 (NIF API 2.17) with Elixir 1.19.
 Use OTP 28.1 or later, which is supported by Elixir 1.19. The Windows NIF shim
 is compiled with the OTP headers containing the Windows GCC fix.
 
-First, generate the `checksum.exs` file from the precompiled archives
-uploaded by the release workflow:
+First, generate the `checksum.exs` file from the verified precompiled archives
+in the published GitHub Release:
 
 [source,sh]
 ----
 VERSION=$(python scripts/check_versions.py)
-RELEASE_RUN_ID=<release-workflow-run-id>
-
-for target in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64 windows-x86_64; do
-  gh run download "${RELEASE_RUN_ID}" --name "elixir-precompiled-${target}" --dir elixir-precompile-artifacts
-done
+gh release download "v${VERSION}" --pattern "copperlace-nif-*-${VERSION}.tar.gz" \
+  --pattern SHA256SUMS --dir elixir-precompile-artifacts
+(cd elixir-precompile-artifacts && sha256sum --check --ignore-missing SHA256SUMS)
 
 # Place archives in the elixir_make cache so checksum generation finds them
 mkdir -p ~/.cache/elixir_make
@@ -347,7 +330,7 @@ Verify the GitHub Release contains:
 
 * one CLI archive for each first-class native platform;
 * all Python wheel files plus the source distribution;
-* Java API, all-platform, and platform native JARs;
+* Java API and platform native JARs;
 * the JS/TS WebAssembly package tarball;
 * the Elixir Hex package tarball;
 * `SHA256SUMS`.
@@ -371,20 +354,37 @@ Also confirm the package pages are visible on:
 * Hex for `copperlace`;
 * the GitHub Release page for the tag.
 
+Verify that PyPI lists the same five Python wheels and source distribution as
+the GitHub Release and that their SHA-256 hashes match `SHA256SUMS`. Check
+PyPI's Security tab for a publish attestation on each file from
+`bmahe/Copperlace`'s `release.yml` at the tagged commit. To verify the signatures,
+use the https://docs.pypi.org/attestations/consuming-attestations/[PyPI
+attestation verification instructions].
+
 == Failure Handling
 
-If the release workflow fails before publishing to a package registry, fix the
-problem on `main`, delete the failed local and remote tag if needed, and tag the
-fixed commit with the same version.
+If the workflow fails before the GitHub Release or any package registry is
+published, fix the problem on `main` and retry the failed jobs when possible.
+If a different commit is required, resolve any unpublished draft release
+before replacing the failed tag.
 
-If PyPI, Maven Central, npm, or Hex has accepted the version, treat the version as
-published. Do not move the tag to different source content. Fix any remaining
-release issue by rerunning the failed workflow job when safe, uploading missing
-GitHub Release assets, or preparing a new patch version.
+Once the GitHub Release is published or a package registry has accepted the
+version, treat the version as published. Do not move the tag to different
+source content or replace published release assets. Use a new patch version
+when any published file needs replacement.
 
-If the GitHub Release upload fails after package registries have published,
-rerun the release workflow or upload the missing assets from the workflow
-artifacts. Regenerate `SHA256SUMS` for the final asset set.
+If the GitHub Release upload fails, rerun the failed GitHub publication job
+within GitHub Actions' rerun window. The job reuses the original build artifacts,
+compares existing draft assets with their original checksums, and uploads missing
+files. If the original artifacts cannot be recovered or their hashes differ,
+stop and resolve the draft before proceeding.
+
+If PyPI accepted only part of the artifact set, rerun the failed PyPI publication
+job within GitHub Actions' rerun window. It downloads the canonical GitHub
+Release again, validates existing PyPI filenames and hashes, and uploads only
+missing distributions. A complete matching PyPI release skips upload and
+passes verification. A full workflow rerun also reuses an existing verified
+GitHub Release.
 
 If npm publication fails, first retry with the same generated package from the
 release tag. Only prepare a new version if npm permanently rejects the original

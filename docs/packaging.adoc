@@ -25,8 +25,10 @@ artifacts for the current platform.
 == Release Automation
 
 GitHub Actions builds and smoke-tests packages for pull requests and pushes to
-`main`. Version tags matching `v*` build the same package set, generate
-`SHA256SUMS`, and publish assets to the GitHub Release for that tag.
+`main`. Version tags matching `v*` build the release package set, generate
+`SHA256SUMS`, and publish the verified GitHub Release for that tag.
+The published GitHub Release supplies the Python distributions for PyPI
+publication and is reused when publication is retried.
 
 The first-class native release targets are:
 
@@ -181,9 +183,10 @@ and `RuleSet` are context managers and release the native handle when closed.
 Wrapper failures are raised as `CopperlaceError`.
 
 The wheel build compiles `rust-core` and bundles the platform native library
-under `copperlace/native/`. Linux wheels are repaired with `auditwheel` before
-publication so they use PyPI-compatible platform tags. The source distribution
-includes the Rust sources needed to build the native library from source.
+under `copperlace/native/`. Copperlace requires Python 3.11 or newer and tests
+CPython 3.11 through 3.15. The Linux x86_64 and aarch64 wheels require glibc
+2.34 or newer. The source distribution includes the Rust sources needed to
+build the native library from source.
 
 PyPI releases publish:
 

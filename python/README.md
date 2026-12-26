@@ -2,6 +2,9 @@
 
 Python wrapper for the Copperlace renderer.
 
+Copperlace requires Python 3.11 or newer and tests CPython 3.11 through 3.15.
+Prebuilt Linux x86_64 and aarch64 wheels require glibc 2.34 or newer.
+
 The wheel build runs Cargo for `../rust-core`, bundles the resulting native
 library, and exposes a small Python API over the Copperlace C ABI.
 

@@ -20,6 +20,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python scripts/check_versions.py
+      - name: Test release publication helpers
+        run: PYTHONPATH=scripts python -m unittest discover -s scripts/tests
 
   python-wheel:
     name: Python wheel (${{ matrix.target }})
@@ -36,31 +38,41 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install Python build tooling
-        run: python -m pip install build
       - name: Install Linux wheel repair tooling
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y patchelf
-          python -m pip install auditwheel
+          python -m pip install build auditwheel
       - name: Build wheel
+        run: bash scripts/build_linux_python_wheel.sh
+      - name: Check wheel requires glibc 2.34
         shell: bash
         run: |
-          if [[ "${RUNNER_OS}" == "Linux" ]]; then
-            python -m build --wheel --outdir dist/raw
-            python -m auditwheel repair dist/raw/*.whl --wheel-dir dist
-          else
-            python -m build --wheel
+          if output=$(python -m pip install --dry-run --ignore-installed --no-index --no-deps \
+              --platform manylinux_2_33_x86_64 python/dist/*.whl 2>&1); then
+            printf 'pip unexpectedly accepted the wheel for glibc 2.33.\n' >&2
+            exit 1
           fi
-        working-directory: python
-      - name: Smoke-test wheel
+          printf '%s\n' "$output"
+          [[ "$output" == *"not a supported wheel on this platform"* ]]
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - name: Check wheel requires Python 3.11
         shell: bash
-        run: python scripts/smoke_python_wheel.py python/dist/*.whl
+        run: |
+          if output=$(python -m pip install --dry-run --ignore-installed --no-index --no-deps \
+              python/dist/*.whl 2>&1); then
+            printf 'pip unexpectedly accepted the wheel on Python 3.10.\n' >&2
+            exit 1
+          fi
+          printf '%s\n' "$output"
+          [[ "$output" == *"requires a different Python"*">=3.11"* ]]
       - uses: actions/upload-artifact@v7
         with:
           name: python-wheel-${{ matrix.target }}
           path: python/dist/*.whl
+          if-no-files-found: error
 
   python-sdist:
     name: Python sdist
@@ -83,6 +95,37 @@ jobs:
         with:
           name: python-sdist
           path: python/dist/*.tar.gz
+          if-no-files-found: error
+
+  python-compatibility:
+    name: Python ${{ matrix.python }} compatibility
+    needs: [python-wheel, python-sdist]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-wheel-linux-x86_64
+          path: wheel
+      - name: Test the installed wheel
+        run: python scripts/smoke_python_wheel.py --test-dir python/tests wheel/*.whl
+      - uses: actions/download-artifact@v8
+        if: matrix.python == '3.11' || matrix.python == '3.15'
+        with:
+          name: python-sdist
+          path: sdist
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.python == '3.11' || matrix.python == '3.15'
+      - name: Smoke-test the source distribution
+        if: matrix.python == '3.11' || matrix.python == '3.15'
+        run: python scripts/smoke_python_artifact.py sdist/*.tar.gz
 
   java-package:
     name: Java package (${{ matrix.target }})

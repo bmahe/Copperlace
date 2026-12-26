@@ -13,6 +13,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Install and smoke-test a Copperlace Python artifact")
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--no-index", action="store_true", help="install without consulting package indexes")
+    parser.add_argument("--test-dir", type=Path, help="run unittest discovery against the installed package")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="copperlace-python-smoke-") as temp:
@@ -31,6 +32,12 @@ def main() -> int:
             "    assert c.render('origin') == 'Hello Mia'\n"
         )
         subprocess.run([str(python), "-c", script], cwd=temp_dir, check=True)
+        if args.test_dir is not None:
+            subprocess.run(
+                [str(python), "-m", "unittest", "discover", "-s", str(args.test_dir.resolve())],
+                cwd=temp_dir,
+                check=True,
+            )
 
     return 0
 
